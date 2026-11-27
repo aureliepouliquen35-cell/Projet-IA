@@ -101,6 +101,8 @@ Si tout est conforme, notez « Réussie » dans le tableau. Sinon, notez ce qui 
 
 Après l'essai, dev **reste** une copie de prod, comptes compris. Il contient donc de **vraies données personnelles** de demandeurs : traitez-le comme prod. Ne faites ni captures d'écran, ni partage de ses données, et ne donnez l'accès à personne d'autre.
 
+**Redémarrez d'abord l'application locale** si elle tournait pendant la restauration : arrêtez `npm run dev` (Ctrl+C) et relancez-le. Sinon, elle peut ne plus joindre la base (connexion refusée par « Une erreur inattendue s'est produite », vu lors de l'essai du 27 novembre 2026).
+
 Les comptes propres à dev ont disparu, en particulier le **collaborateur de test** utilisé par `npm run test:e2e`. Pour le recréer, sur **dev** (`.env.local`), comme lors de l'installation ([`deploiement.md`, Installation, étape 6](deploiement.md#6-collaborateur-de-test-dev-seulement)) :
 
 ```bash
@@ -165,7 +167,7 @@ Le premier essai réel sur dev prouve que la sauvegarde se relit (NFR-7, SM-4). 
 
 | Date | Durée | Sauvegarde | Résultat |
 |---|---|---|---|
-| *(premier essai sur dev à faire)* | | | |
+| 27 nov. 2026, vers 9 h 55 (dev, exécutions n° 3 et 4) | 28 s | La plus récente au moment de l'essai (nom non relevé) | Réussie : coche verte et ligne « Restauration réussie ». Vérifications détaillées de l'étape 5 non faites. |
 
 ### Vérification mensuelle de la sauvegarde de nuit
 

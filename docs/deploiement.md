@@ -252,9 +252,18 @@ git tag -a v0.1.0 -m "v0.1.0 : parcours principal en ligne"
 git push origin v0.1.0
 ```
 
-Le tag, la `version` de `package.json` et la version du menu sont toujours identiques (`v0.1.0`, `0.1.0`, « Version v0.1.0 »). Pour une version suivante : changez d'abord la `version` de `package.json` (par exemple `0.2.0`), refaites l'étape 1, envoyez `main`, vérifiez en production, puis posez le tag `v0.2.0`.
+Le tag, la `version` de `package.json` et la version du menu sont toujours identiques (`v0.1.0`, `0.1.0`, « Version v0.1.0 »). Pour une version suivante, dans cet ordre :
 
-Si une mise en production pose problème, Vercel permet de revenir au déploiement de production précédent (*Deployments › Instant Rollback* ; un seul retour possible avec l'offre gratuite). La procédure complète viendra avec l'exploitation (epic 5).
+1. changez la `version` de `package.json` (par exemple `0.2.0`) ;
+2. vérifiez tout sur dev (étape 1) ;
+3. appliquez sur prod les migrations nouvelles, **avant** l'envoi (Installation, [étape 7, point 2](#7-production)) ;
+4. envoyez `main` ;
+5. vérifiez en production (étape 7) ;
+6. posez le tag (`v0.2.0`).
+
+Une migration doit rester compatible avec la version en ligne : si elle ne l'est pas, ajoutez maintenant ce qui est nouveau, et ne retirez l'ancien que dans une version suivante ([règle des migrations](maintenance.md#7-la-version-annulée-a-modifié-la-base)).
+
+Si une mise en production pose problème, voir [Revenir à la version précédente](maintenance.md#revenir-à-la-version-précédente) dans `docs/maintenance.md` (Instant Rollback de Vercel, et ce qu'il faut faire quand la version a modifié la base).
 
 ## Sauvegarde de nuit
 

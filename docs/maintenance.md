@@ -1,6 +1,6 @@
 # Maintenance de Nova Services
 
-Ce document décrit l'exploitation de Nova Services une fois en ligne. Pour l'instant, il explique comment [restaurer une sauvegarde](#restaurer-une-sauvegarde) de nuit (story 5.1). Les autres parties (retour à la version précédente, mises à jour, journal) viendront avec la suite de l'exploitation (epic 5).
+Ce document décrit l'exploitation de Nova Services une fois en ligne. Pour l'instant, il explique comment [restaurer une sauvegarde](#restaurer-une-sauvegarde) de nuit (story 5.1) et comment [revenir à la version précédente](#revenir-à-la-version-précédente) après une mise en production ratée (story 5.2). Les autres parties (mises à jour, journal) viendront avec la suite de l'exploitation (epic 5).
 
 La mise en place (installation, mise en ligne, sauvegarde de nuit) est décrite dans [`deploiement.md`](deploiement.md).
 
@@ -178,3 +178,173 @@ Une restauration n'est possible que si la sauvegarde de nuit tourne toujours. Gi
 3. **Le mot de passe de chiffrement est toujours rangé** : l'entrée « Nova – chiffrement des sauvegardes » est dans votre gestionnaire, et *Settings › Secrets and variables › Actions* liste toujours `SAUVEGARDE_MOT_DE_PASSE`, `SAUVEGARDE_URL_BASE_PROD` et `RESTAURATION_URL_BASE_DEV`.
 
 En cas de croix rouge, corrigez et relancez la tâche le jour même ([`deploiement.md`, « Sauvegarde de nuit », étapes 4 et 5](deploiement.md#4-premier-lancement-à-la-main)). Une nuit en échec porte la perte possible à près de 48 heures.
+
+## Revenir à la version précédente
+
+Chaque envoi de `main` sur GitHub publie une nouvelle version en production (Vercel). Si une mise en production casse l'application, Vercel peut remettre en ligne, en quelques secondes, le **déploiement de production précédent** : c'est l'**Instant Rollback**. Il ne reconstruit rien : il remet en service le déploiement précédent, tel qu'il était.
+
+Trois règles à garder en tête :
+
+- avec l'offre gratuite de Vercel (*Hobby*), on ne peut revenir **qu'au déploiement de production immédiatement précédent**. Pour revenir plus loin, on redéploie un ancien tag ([étape 6](#6-revenir-plus-loin-que-la-version-précédente)) ;
+- le « précédent » est le déploiement du **dernier envoi sur `main` avant la version en cause**, pas forcément le commit d'un tag. C'est pourquoi chaque mise en production change la `version` de `package.json` : le numéro affiché dans le menu dit alors sans doute possible quelle version est en ligne ;
+- un retour arrière **ne touche jamais la base** ni ses données : les demandes déposées entre-temps restent là. Si la version annulée a modifié la base (migration), voyez l'[étape 7](#7-la-version-annulée-a-modifié-la-base).
+
+Le but : la version précédente en ligne **en moins de 15 minutes** (NFR-5), du moment où vous ouvrez cette procédure jusqu'au numéro vu dans le menu. Ce délai vaut pour le retour par Instant Rollback ([étapes 1 à 3](#1-avant-de-commencer)) ; revenir plus loin ([étape 6](#6-revenir-plus-loin-que-la-version-précédente)) ou corriger la base ([étape 7](#7-la-version-annulée-a-modifié-la-base)) prend plus longtemps.
+
+### Quand revenir en arrière, et quand restaurer
+
+**Revenez en arrière** quand l'application a un défaut apparu **juste après une mise en production** : une page qui ne s'ouvre plus, « Une erreur inattendue s'est produite » partout, un bouton qui ne marche plus, alors que les données sont intactes.
+
+**Ne revenez pas en arrière** dans les autres cas :
+
+- **des données sont abîmées ou perdues** (demandes effacées, base vidée) : un retour arrière ne les ramène pas. Il faut [restaurer une sauvegarde](#7-restaurer-la-production-vrai-problème) ;
+- **le défaut existait déjà avant** la dernière mise en production : la version précédente l'a aussi. Il faut corriger et publier une nouvelle version ;
+- **Vercel ou Supabase est en panne** (pages d'état [vercel-status.com](https://www.vercel-status.com) et [status.supabase.com](https://status.supabase.com)), ou le projet Supabase prod est en pause : la version précédente ne marcherait pas mieux ;
+- **une variable d'environnement est fausse** dans Vercel : corrigez-la, puis *Redeploy* ([`deploiement.md`, Mise en ligne, étape 4](deploiement.md#4-variables-denvironnement)).
+
+### 1. Avant de commencer
+
+1. **Lancez un chronomètre** et notez l'heure : c'est le début de la durée à noter. Pour un vrai incident, notez aussi le symptôme (page, message, code et heure affichés) et prévenez vos collègues qu'un retour à la version précédente est en cours.
+2. **Ayez l'accès à Vercel prêt** : connectez-vous à [vercel.com](https://vercel.com) avec le compte du projet (double authentification comprise).
+3. **Notez la version en ligne** : connectez-vous à l'espace interne en production. En bas du menu, à gauche, la ligne « Version vX.Y.Z » donne le numéro (celui de la `version` de `package.json`).
+4. **Repérez le déploiement précédent** : sur Vercel, projet Nova Services, onglet *Deployments*, filtre *Production*. Le déploiement en ligne est marqué *Current* : notez son commit (7 caractères). Le déploiement précédent est le premier en dessous qui est à l'état *Ready* **et** a un commit différent (sautez les déploiements en échec, annulés, ou les *Redeploy* du même commit) : notez son commit aussi (par exemple `bf9db39`). Sur le poste, la ligne `"version"` de ces commandes donne le numéro qu'il affichera :
+
+   ```bash
+   git fetch origin
+   git show bf9db39:package.json
+   ```
+
+   Si c'est le même numéro que la version en ligne, le menu ne changera pas : voyez les [situations possibles](#messages-ou-situations-possibles).
+5. **Regardez si la version en cause a modifié la base** ([étape 7](#7-la-version-annulée-a-modifié-la-base), première commande, avec les deux commits du point 4). Le plus souvent, les migrations sont compatibles et rien n'empêche le retour.
+
+### 2. Revenir en arrière, pas à pas
+
+Les intitulés de Vercel peuvent légèrement varier.
+
+1. Sur [vercel.com](https://vercel.com), ouvrez le projet Nova Services (page *Overview*). La tuile **Production Deployment** montre le déploiement en ligne : cliquez sur **Instant Rollback**. Autre chemin : onglet *Deployments*, menu « … » du déploiement de production **précédent**, *Instant Rollback*.
+2. La fenêtre montre le déploiement qui sera remis en ligne. Sur l'offre *Hobby*, c'est forcément le précédent. Vérifiez que son commit est celui noté à l'étape 1, point 4, puis cliquez sur **Continue**.
+3. Lisez le récapitulatif, puis cliquez sur **Confirm Rollback**.
+4. Le retour est immédiat (quelques secondes, sans construction). La tuile *Production Deployment* montre maintenant le déploiement précédent, avec un avertissement : l'attribution automatique des domaines de production est coupée (« auto-assignment of production domains »). C'est normal ([étape 4](#4-pendant-le-retour-arrière)).
+
+### 3. Vérifier la version en ligne
+
+1. Ouvrez l'adresse de production dans un **nouvel onglet** (ou rechargez la page avec F5), et connectez-vous si besoin. En bas du menu, la ligne doit afficher « Version v<précédente> », le numéro trouvé à l'étape 1. **Arrêtez le chronomètre** : c'est la durée à noter.
+2. **Parcours rapide** (deux minutes) : le formulaire de dépôt s'ouvre (sans déposer de demande), la liste des demandes s'affiche, une demande récente s'ouvre avec son historique. Ne déposez pas de demande d'essai en production.
+3. En cas d'erreur sur l'une de ces pages, notez le code et l'heure affichés, puis voyez l'[étape 7](#7-la-version-annulée-a-modifié-la-base) et les [situations possibles](#messages-ou-situations-possibles).
+
+### 4. Pendant le retour arrière
+
+Tant que vous n'êtes pas revenu à une version récente ([étape 5](#5-revenir-à-la-version-récente)) :
+
+- **les envois sur `main` ne passent plus en production.** Vercel construit toujours chaque envoi (il apparaît dans *Deployments*), mais ne le met pas en ligne. C'est voulu : la version corrigée ne part en production que quand vous le décidez ;
+- **les variables d'environnement sont figées.** Le déploiement remis en ligne garde les variables qu'il avait à sa construction : une variable changée depuis dans Vercel n'y est pas. Si une clé a été changée ou révoquée depuis (par exemple la clé secrète Supabase), cette version utilise l'ancienne, qui peut ne plus marcher : revenez alors à la version récente ;
+- **la base et ses données ne changent pas** : tout ce qui est fait pendant ce temps (dépôts, changements de statut) est gardé. La sauvegarde de nuit continue normalement (elle tourne sur GitHub).
+
+### 5. Revenir à la version récente
+
+Une fois la correction prête, ou à la fin d'un essai :
+
+1. **Pour remettre le déploiement récent** (fin d'essai, fausse alerte) : sur la tuile *Production Deployment*, bouton **Manage** (près de l'avertissement), choisissez le déploiement récent et confirmez.
+2. **Pour publier une version corrigée** : suivez [`deploiement.md`, « Tag de version »](deploiement.md#8-tag-de-version), avec un **nouveau** numéro, plus grand que celui de la version annulée (par exemple `0.3.1` après `0.3.0`). Après l'envoi sur `main`, le nouveau déploiement apparaît dans *Deployments* sans être en ligne : mettez-le en ligne par le bouton **Manage**, comme au point 1, vérifiez-le en production, puis posez le tag.
+3. **Si le bouton *Manage* n'existe pas** sur l'offre *Hobby* : onglet *Deployments*, menu « … » du déploiement voulu, **Promote** (« Promote to Production »). En dernier recours, la ligne de commande de Vercel (`vercel promote <adresse du déploiement>`, outil à installer à part) fait la même chose ; elle n'a pas été essayée.
+4. Vérifiez le menu (« Version v<récente> »), et que la tuile *Production Deployment* n'affiche plus l'avertissement : l'envoi suivant sur `main` partira de nouveau en production.
+
+### 6. Revenir plus loin que la version précédente
+
+Si la version voulue n'est pas celle du déploiement immédiatement précédent, Instant Rollback ne peut pas y aller (offre *Hobby*). On remet alors le code de son tag sur `main`. **Ce cas n'a pas été essayé.**
+
+1. **Vérifiez d'abord la base** : la version visée doit marcher avec la base d'aujourd'hui, qui a toutes les migrations ajoutées depuis. Listez-les :
+
+   ```bash
+   git diff --name-status vX.Y.Z HEAD -- supabase/migrations
+   ```
+
+   Lisez chacune : si l'une retire ou renomme une table, une colonne ou une fonction **qui existait au tag `vX.Y.Z`**, la version visée ne marchera pas. N'allez pas plus loin : corrigez plutôt en avant (nouvelle version), ou voyez l'[étape 7](#7-la-version-annulée-a-modifié-la-base), cas 2.
+2. **Remettez le code de l'application de ce tag**, sur le poste. On garde les migrations (la base les a déjà), la documentation et les tâches de sauvegarde et de restauration d'aujourd'hui :
+
+   ```bash
+   git switch main
+   git pull
+   git fetch --tags
+   git restore --source=vX.Y.Z --staged --worktree -- . ":(exclude)supabase/migrations" ":(exclude)docs" ":(exclude).github" ":(exclude)scripts/sauvegarde" ":(exclude)_bmad" ":(exclude)_bmad-output" ":(exclude).claude" ":(exclude).agents" ":(exclude)AGENTS.md"
+   git commit -m "revert: remet en ligne l'application de vX.Y.Z"
+   ```
+
+   Les plans et réglages du projet (`_bmad`, `_bmad-output`, `.claude`, `.agents`, `AGENTS.md`) restent aussi ceux d'aujourd'hui. La `version` de `package.json` redevient `X.Y.Z` : le menu affichera « Version vX.Y.Z ». Ne posez pas de nouveau tag, `vX.Y.Z` existe déjà.
+3. Réinstallez les dépendances de cette version (`npm ci`), refaites les vérifications sur dev ([`deploiement.md`, Mise en ligne, étape 1](deploiement.md#1-tout-vérifier-sur-dev)), puis envoyez : `git push origin main`.
+4. Si un retour arrière est en cours, cet envoi ne part pas en production : mettez-le en ligne comme à l'[étape 5](#5-revenir-à-la-version-récente), point 1 ou 3.
+5. Vérifiez comme à l'[étape 3](#3-vérifier-la-version-en-ligne).
+6. **Pour corriger ensuite**, repartez du code récent : `git revert <commit « revert: … » du point 2>` (puis `npm ci`), corrigez, et publiez avec un numéro plus grand que tous ceux déjà publiés.
+
+### 7. La version annulée a modifié la base
+
+Un retour arrière ne touche pas la base : la version précédente retrouve la base telle que la version annulée l'a laissée, migrations comprises. Cela marche parce que chaque migration reste **compatible avec la version précédente** (AD-16) :
+
+- on **ajoute** d'abord (une table, une colonne facultative, une nouvelle fonction) ;
+- on ne **retire** ou ne **renomme** ce que la version précédente utilise que dans une version **suivante**, quand plus aucune version en ligne n'en a besoin ;
+- les migrations s'appliquent sur dev, puis sur prod avec la ligne de commande, **avant** l'envoi de la version qui en a besoin ([`deploiement.md`, Installation, étape 7, point 2](deploiement.md#7-production)) : la version encore en ligne fonctionne donc déjà avec elles.
+
+**Savoir si la version annulée a modifié la base** :
+
+```bash
+git diff --name-status <commit du déploiement précédent> <commit en ligne> -- supabase/migrations
+```
+
+Les deux commits sont ceux notés à l'[étape 1](#1-avant-de-commencer), point 4, dans *Deployments* de Vercel : le déploiement précédent, et le déploiement en ligne (*Current*) ; si vous ne l'avez pas noté, `HEAD` convient pour le second quand `main` n'a pas bougé depuis. Rien d'affiché : la base n'a pas changé. Sinon, trois cas :
+
+1. **Migration compatible** (le cas normal, une migration qui ajoute) : le retour arrière suffit. **Laissez la base telle quelle** : ne retirez pas la migration et ne supprimez pas son fichier. La version corrigée la réutilise ; si elle doit changer, c'est par une nouvelle migration.
+2. **La version précédente ne marche plus avec la base** (une migration a retiré ou renommé ce qu'elle utilise : erreurs sur les pages concernées après le retour) : écrivez une **nouvelle** migration qui remet ce qui manque (par exemple, elle recrée la fonction retirée). Elle doit rester compatible aussi avec la version récente, et le retrait est à replanifier dans une version suivante. Appliquez-la d'abord sur dev et vérifiez-y la version précédente, puis appliquez-la sur prod (`npx supabase db push --remote`, poste relié à prod, puis de nouveau à dev). L'application n'a pas à changer.
+3. **La migration elle-même a abîmé des données** (lignes effacées ou modifiées à tort) : si la structure a aussi changé, corrigez-la d'abord par une nouvelle migration (cas 2), puis [restaurez la production](#7-restaurer-la-production-vrai-problème) à partir de la dernière sauvegarde de nuit d'**avant** la migration. On ne restaure que si des données sont perdues : tout ce qui a été fait depuis cette sauvegarde est perdu aussi.
+
+Jamais : de modification à la main de la base de prod (*SQL Editor*, ou changement de structure dans le *Table Editor*), de fichier de migration déjà appliqué modifié ou supprimé, de `supabase migration repair`, ni de restauration pour « annuler » une migration. Une correction de base se fait toujours par une **nouvelle** migration, dev puis prod.
+
+### 8. Essai en production, pas à pas
+
+L'essai réel prouve que le retour arrière marche en moins de 15 minutes (NFR-5, SM-4). Il fait passer le menu de v0.3.0 à v0.2.0, puis revient à v0.3.0.
+
+**Avant l'essai :**
+
+- **v0.3.0 est publiée et taguée** selon [`deploiement.md`, « Tag de version »](deploiement.md#8-tag-de-version) : vérifications sur dev, migrations nouvelles sur prod, envoi de `main`, vérifications en production, tag `v0.3.0`. Le menu de production affiche « Version v0.3.0 ».
+- **Rien d'autre n'a été envoyé sur `main` depuis.** Sinon, le déploiement précédent serait lui aussi en v0.3.0 et le menu ne changerait pas.
+- **Le déploiement précédent affiche v0.2.0** : c'est celui du dernier envoi avant v0.3.0 ([étape 1](#1-avant-de-commencer), point 4). Il contient les epics 3 et 4 et la story 5.1, envoyés sur `main` après le tag `v0.2.0` sans changer le numéro : il affiche « Version v0.2.0 » sans être exactement le code du tag `v0.2.0`. C'est sans importance pour l'essai.
+- **Le déploiement précédent a les mêmes migrations que v0.3.0** : la commande suivante n'affiche rien.
+
+  ```bash
+  git diff --name-status <commit du déploiement précédent> v0.3.0 -- supabase/migrations
+  ```
+
+- **Prod a toutes les migrations** : ligne de commande reliée à prod (`npx supabase link --project-ref <identifiant prod>`), `npx supabase migration list --remote` montre toutes les migrations de `supabase/migrations` dans les colonnes *Local* et *Remote* ; reliez-la ensuite de nouveau à dev (`npx supabase link --project-ref <identifiant dev>`).
+- Choisissez un moment calme : pendant l'essai, les collègues voient la version précédente.
+
+**Essai :**
+
+1. Ouvrez cette partie, lancez le chronomètre et notez l'heure (c'est l'[étape 1](#1-avant-de-commencer), point 1).
+2. Suivez l'[étape 1](#1-avant-de-commencer) à partir du point 2, puis les étapes 2 et 3. Quand le menu affiche « Version v0.2.0 », arrêtez le chronomètre.
+3. Revenez à v0.3.0 par l'[étape 5](#5-revenir-à-la-version-récente), point 1. Notez si le bouton *Manage* existe sur l'offre *Hobby*, ou si vous êtes passé par *Promote*.
+4. Vérifiez que le menu affiche « Version v0.3.0 » et que la tuile *Production Deployment* n'a plus l'avertissement. Au prochain envoi sur `main`, vérifiez qu'il part bien en production.
+5. Notez la date, la durée, les versions et le résultat dans le [tableau ci-dessous](#essais-de-retour-arrière). Corrigez ensuite l'[étape 5](#5-revenir-à-la-version-récente) et la ligne « Pas de bouton *Manage* » des [situations possibles](#messages-ou-situations-possibles) selon le chemin qui a vraiment marché.
+
+### Messages ou situations possibles
+
+| Message ou situation | Ce qu'il faut faire |
+|---|---|
+| Le bouton *Instant Rollback* n'apparaît pas, ou il est grisé | Il faut un déploiement de production précédent à l'état *Ready* (*Deployments*, filtre *Production*). S'il n'y en a pas (déploiement précédent en échec, par exemple), voyez l'[étape 6](#6-revenir-plus-loin-que-la-version-précédente). |
+| La fenêtre propose un déploiement qui n'est pas celui attendu | Sur l'offre *Hobby*, seul le déploiement précédent est possible. S'il n'a pas la version voulue, annulez (*Cancel*) et voyez l'[étape 6](#6-revenir-plus-loin-que-la-version-précédente). |
+| Après le retour, le menu affiche toujours la version récente | Rechargez la page (F5) ou ouvrez un nouvel onglet. Si le numéro ne change toujours pas alors que la tuile montre bien le commit précédent, le déploiement précédent portait le même numéro (envoi sur `main` après le changement de version) : le retour a bien eu lieu. Si le défaut est toujours là, voyez l'[étape 6](#6-revenir-plus-loin-que-la-version-précédente). |
+| « Une erreur inattendue s'est produite » sur la version précédente | Notez le code et l'heure affichés. Soit la base ne lui convient plus ([étape 7](#7-la-version-annulée-a-modifié-la-base), cas 2), soit une variable d'environnement a changé depuis sa construction ([étape 4](#4-pendant-le-retour-arrière)). Revenez à la version récente si elle gênait moins. |
+| Vous êtes déconnecté après le retour | Reconnectez-vous. Si la connexion est refusée alors que le mot de passe est bon, une variable (par exemple `SECRET_COOKIES`) a sans doute changé depuis la construction de cette version : revenez à la version récente. |
+| Un envoi sur `main` n'arrive pas en production | C'est normal après un retour arrière : mettez-le en ligne par l'[étape 5](#5-revenir-à-la-version-récente). |
+| Pas de bouton *Manage* sur la tuile | Passez par *Deployments*, « … », *Promote* ([étape 5](#5-revenir-à-la-version-récente), point 3). |
+
+### Essais de retour arrière
+
+Le premier essai réel en production prouve que la version précédente revient en moins de 15 minutes (NFR-5, SM-4). Après chaque essai (ou vrai retour arrière), ajoutez une ligne :
+
+- **Date** : le jour et l'heure du début ;
+- **Durée** : du moment où la procédure est ouverte jusqu'au numéro vu dans le menu ([étape 3](#3-vérifier-la-version-en-ligne), point 1) ;
+- **Versions** : la version annulée, la version remise en ligne, puis celle du retour (par exemple « v0.3.0 → v0.2.0 → v0.3.0 ») ;
+- **Résultat** : « Réussi » si le menu et le parcours rapide sont bons, sinon ce qui diffère. Notez aussi le chemin pris pour revenir (*Manage* ou *Promote*).
+
+| Date | Durée | Versions | Résultat |
+|---|---|---|---|
+| À faire | | v0.3.0 → v0.2.0 → v0.3.0 | Premier essai en production à faire (story 5.2). |

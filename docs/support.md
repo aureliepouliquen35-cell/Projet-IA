@@ -162,7 +162,7 @@ Objectif : une erreur provoquée en production se retrouve dans le journal en mo
 
 ### Le dernier administrateur n'a plus accès
 
-Ce cas se présente quand le seul administrateur actif a oublié son mot de passe, et que personne d'autre ne peut le réinitialiser. **Cette procédure n'a pas été essayée.**
+Ce cas se présente quand le seul administrateur actif a oublié son mot de passe, et que personne d'autre ne peut le réinitialiser. **Procédure essayée en partie sur dev le 29 novembre 2026** : création du secours, connexion, réinitialisation, reconnexion avec un mot de passe temporaire et désactivation ont marché, mais la réinitialisation a été faite par un autre administrateur, sur le compte de secours. Le cas complet (le secours rend l'accès à l'administrateur bloqué) reste à essayer. Compte rendu dans [`preuves-qualite.md`](preuves-qualite.md#essai--le-dernier-administrateur-na-plus-accès-). Jamais essayée sur prod.
 
 1. **Vérifiez que c'est bien le cas.** « Trop de tentatives, réessayez plus tard » : il suffit d'attendre 15 minutes. Sinon, tableau de bord Supabase du projet **prod**, *Table Editor › profils* : s'il existe un autre compte avec `role` = `administrateur` et `actif` = `true`, c'est cette personne qui réinitialise le mot de passe ([niveau 1](#mot-de-passe-oublié)).
 2. **Créez un administrateur de secours sur prod**, depuis votre poste. Créez `.env.prod.local` avec seulement `NEXT_PUBLIC_SUPABASE_URL` et `SUPABASE_SECRET_KEY` du projet **prod** ([`deploiement.md`, Installation, étape 1](deploiement.md#1-ce-quil-faut-avant-de-commencer)), puis :
@@ -173,11 +173,13 @@ Ce cas se présente quand le seul administrateur actif a oublié son mot de pass
 
    Remplacez `AAAAMMJJ` par la date du jour : chaque secours a ainsi son propre email. Vérifiez que l'adresse affichée est celle du projet **prod**, tapez `oui`, et notez le mot de passe temporaire (affiché une seule fois).
 3. **Effacez `.env.prod.local`** tout de suite.
-4. **Connectez-vous en production** avec le compte de secours et son mot de passe temporaire, puis choisissez le mot de passe demandé.
-5. *Administration › Comptes*, ligne de l'administrateur bloqué : **Réinitialiser le mot de passe**, **Générer**, **Réinitialiser**. Transmettez-lui le mot de passe temporaire de vive voix.
-6. L'administrateur se connecte et choisit son mot de passe. Vérifiez avec lui qu'il voit bien *Administration* dans le menu.
+4. **Connectez-vous en production** avec le compte de secours et son mot de passe temporaire, puis choisissez le mot de passe demandé. Prenez un mot de passe que vous n'utilisez nulle part ailleurs : il est tapé sur un poste et transmis pendant un dépannage.
+5. *Administration › Comptes*, sur la ligne de l'**administrateur bloqué**, pas sur celle du compte de secours : **Réinitialiser le mot de passe**, **Générer**, **Réinitialiser**. Le mot de passe temporaire affiché est celui de l'administrateur bloqué : transmettez-le-lui de vive voix.
+6. L'administrateur se connecte avec ce mot de passe temporaire. L'écran « Choisir un nouveau mot de passe » s'affiche : il choisit le sien. Vérifiez avec lui qu'il voit bien *Administration* dans le menu.
 7. **Désactivez le compte de secours** (*Comptes*, **Désactiver** sur sa ligne) : lui-même ou l'administrateur. Le compte reste dans la liste, désactivé.
 8. Dans le journal de prod, vous devez voir `compte_cree`, `mot_de_passe_reinitialise` puis `compte_desactive`.
+
+Pour un **essai sur dev**, remplacez partout le projet **prod** par le projet **dev** : *Table Editor* du projet dev à l'étape 1, `.env.local` à la place de `.env.prod.local` à l'étape 2 (l'étape 3 est alors sans objet), connexion sur `http://localhost:3000` (après `npm run dev`) aux étapes 4 et 6, journal du projet dev à l'étape 8. N'ouvrez jamais le projet prod pendant un essai.
 
 Ensuite, faites créer un **deuxième administrateur** pour que la situation ne se reproduise pas.
 

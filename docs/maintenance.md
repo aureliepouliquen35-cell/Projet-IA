@@ -244,9 +244,9 @@ Tant que vous n'êtes pas revenu à une version récente ([étape 5](#5-revenir-
 
 Une fois la correction prête, ou à la fin d'un essai :
 
-1. **Pour remettre le déploiement récent** (fin d'essai, fausse alerte) : sur la tuile *Production Deployment*, bouton **Manage** (près de l'avertissement), choisissez le déploiement récent et confirmez.
-2. **Pour publier une version corrigée** : suivez [`deploiement.md`, « Tag de version »](deploiement.md#8-tag-de-version), avec un **nouveau** numéro, plus grand que celui de la version annulée (par exemple `0.3.1` après `0.3.0`). Après l'envoi sur `main`, le nouveau déploiement apparaît dans *Deployments* sans être en ligne : mettez-le en ligne par le bouton **Manage**, comme au point 1, vérifiez-le en production, puis posez le tag.
-3. **Si le bouton *Manage* n'existe pas** sur l'offre *Hobby* : onglet *Deployments*, menu « … » du déploiement voulu, **Promote** (« Promote to Production »). En dernier recours, la ligne de commande de Vercel (`vercel promote <adresse du déploiement>`, outil à installer à part) fait la même chose ; elle n'a pas été essayée.
+1. **Pour remettre le déploiement récent** (fin d'essai, fausse alerte) : onglet *Deployments*, menu « … » tout à droite de la ligne du déploiement récent (son badge *Production* est rouge depuis le retour arrière), **Promote**, puis confirmez dans la fenêtre qui s'ouvre. C'est le chemin qui a marché avec l'offre *Hobby* lors de l'essai du 29 novembre 2026 : la page du déploiement indique ensuite *Production — Current*. Ne choisissez pas *Redeploy* (il reconstruit la version au lieu de remettre celle qui existe).
+2. **Pour publier une version corrigée** : suivez [`deploiement.md`, « Tag de version »](deploiement.md#8-tag-de-version), avec un **nouveau** numéro, plus grand que celui de la version annulée (par exemple `0.3.1` après `0.3.0`). Après l'envoi sur `main`, le nouveau déploiement apparaît dans *Deployments* sans être en ligne : mettez-le en ligne par **Promote**, comme au point 1, vérifiez-le en production, puis posez le tag.
+3. La documentation de Vercel décrit aussi un bouton **Manage** sur la tuile *Production Deployment* pendant un retour arrière ; il n'a pas été regardé lors de l'essai. En dernier recours, la ligne de commande de Vercel (`vercel promote <adresse du déploiement>`, outil à installer à part) fait la même chose que *Promote* ; elle n'a pas été essayée.
 4. Vérifiez le menu (« Version v<récente> »), et que la tuile *Production Deployment* n'affiche plus l'avertissement : l'envoi suivant sur `main` partira de nouveau en production.
 
 ### 6. Revenir plus loin que la version précédente
@@ -320,9 +320,9 @@ L'essai réel prouve que le retour arrière marche en moins de 15 minutes (NFR-5
 
 1. Ouvrez cette partie, lancez le chronomètre et notez l'heure (c'est l'[étape 1](#1-avant-de-commencer), point 1).
 2. Suivez l'[étape 1](#1-avant-de-commencer) à partir du point 2, puis les étapes 2 et 3. Quand le menu affiche « Version v0.2.0 », arrêtez le chronomètre.
-3. Revenez à v0.3.0 par l'[étape 5](#5-revenir-à-la-version-récente), point 1. Notez si le bouton *Manage* existe sur l'offre *Hobby*, ou si vous êtes passé par *Promote*.
+3. Revenez à v0.3.0 par l'[étape 5](#5-revenir-à-la-version-récente), point 1 (*Promote*).
 4. Vérifiez que le menu affiche « Version v0.3.0 » et que la tuile *Production Deployment* n'a plus l'avertissement. Au prochain envoi sur `main`, vérifiez qu'il part bien en production.
-5. Notez la date, la durée, les versions et le résultat dans le [tableau ci-dessous](#essais-de-retour-arrière). Corrigez ensuite l'[étape 5](#5-revenir-à-la-version-récente) et la ligne « Pas de bouton *Manage* » des [situations possibles](#messages-ou-situations-possibles) selon le chemin qui a vraiment marché.
+5. Notez la date, la durée, les versions et le résultat dans le [tableau ci-dessous](#essais-de-retour-arrière). Si le chemin pour revenir a changé chez Vercel, corrigez aussi l'[étape 5](#5-revenir-à-la-version-récente).
 
 ### Messages ou situations possibles
 
@@ -334,7 +334,7 @@ L'essai réel prouve que le retour arrière marche en moins de 15 minutes (NFR-5
 | « Une erreur inattendue s'est produite » sur la version précédente | Notez le code et l'heure affichés. Soit la base ne lui convient plus ([étape 7](#7-la-version-annulée-a-modifié-la-base), cas 2), soit une variable d'environnement a changé depuis sa construction ([étape 4](#4-pendant-le-retour-arrière)). Revenez à la version récente si elle gênait moins. |
 | Vous êtes déconnecté après le retour | Reconnectez-vous. Si la connexion est refusée alors que le mot de passe est bon, une variable (par exemple `SECRET_COOKIES`) a sans doute changé depuis la construction de cette version : revenez à la version récente. |
 | Un envoi sur `main` n'arrive pas en production | C'est normal après un retour arrière : mettez-le en ligne par l'[étape 5](#5-revenir-à-la-version-récente). |
-| Pas de bouton *Manage* sur la tuile | Passez par *Deployments*, « … », *Promote* ([étape 5](#5-revenir-à-la-version-récente), point 3). |
+| Les intitulés de Vercel sont en français | Selon la langue du navigateur, Vercel affiche par exemple « Instant Retour en arrière », « Continuer », « Déploiements », « Prêt » (*Ready*). Les étapes restent les mêmes. |
 
 ### Essais de retour arrière
 
@@ -347,4 +347,4 @@ Le premier essai réel en production prouve que la version précédente revient 
 
 | Date | Durée | Versions | Résultat |
 |---|---|---|---|
-| À faire | | v0.3.0 → v0.2.0 → v0.3.0 | Premier essai en production à faire (story 5.2). |
+| 29 nov. 2026, 7 h 20 | Environ 5 min (de 7 h 20 à 7 h 25, heures relevées sur les captures d'écran) | v0.3.0 → v0.2.0 → v0.3.0 (`8d1aa5c` → `bf9db39` → `8d1aa5c`) | Réussi : « Version v0.2.0 » dans le menu, liste et demandes intactes ; une demande déposée pendant le retour arrière (NOVA-2026-0003, 7 h 27) est toujours là après le retour à v0.3.0. Retour à v0.3.0 par *Deployments* › « … » › *Promote* (bouton *Manage* non regardé). Reste à vérifier : le prochain envoi sur `main` part bien seul en production. |

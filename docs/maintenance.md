@@ -1,8 +1,13 @@
 # Maintenance de Nova Services
 
-Ce document décrit l'exploitation de Nova Services une fois en ligne. Pour l'instant, il explique comment [restaurer une sauvegarde](#restaurer-une-sauvegarde) de nuit (story 5.1) et comment [revenir à la version précédente](#revenir-à-la-version-précédente) après une mise en production ratée (story 5.2). Les autres parties (mises à jour, journal) viendront avec la suite de l'exploitation (epic 5).
+Ce document décrit l'exploitation de Nova Services une fois en ligne. Il explique comment :
 
-La mise en place (installation, mise en ligne, sauvegarde de nuit) est décrite dans [`deploiement.md`](deploiement.md).
+- [restaurer une sauvegarde](#restaurer-une-sauvegarde) de nuit, et la [vérifier chaque mois](#vérification-mensuelle-de-la-sauvegarde-de-nuit) ;
+- [revenir à la version précédente](#revenir-à-la-version-précédente) après une mise en production ratée ;
+- [consulter le journal technique](#consulter-le-journal-technique), pour retrouver une erreur signalée ;
+- [mettre à jour](#mettre-à-jour) les bibliothèques et les outils de l'application.
+
+Publier une nouvelle version et la mise en place (installation, mise en ligne, sauvegarde de nuit) sont décrits dans [`deploiement.md`](deploiement.md). Qui fait quoi quand un problème est signalé : [`support.md`](support.md).
 
 ## Restaurer une sauvegarde
 
@@ -51,7 +56,7 @@ La tâche a besoin de trois secrets :
 - un seul est à créer : `RESTAURATION_URL_BASE_DEV`, l'adresse *Session pooler* de la base **dev**.
 
 1. Dans le tableau de bord Supabase du projet **dev**, bouton *Connect*, onglet *Connection String*, méthode **Session pooler** (les intitulés peuvent légèrement varier). L'adresse a la forme `postgresql://postgres.<identifiant dev>:[YOUR-DATABASE-PASSWORD]@aws-….pooler.supabase.com:5432/postgres`. Vérifiez qu'elle contient l'identifiant du projet **dev** (pas celui de prod) et le port `5432`.
-2. Le mot de passe de la base dev ne doit contenir que des lettres, des chiffres et `. _ ~ -`. S'il contient d'autres caractères, ou si vous ne l'avez plus : *Project Settings › Database › Reset database password* du projet dev, générez un mot de passe fait seulement de lettres et de chiffres, puis rangez-le dans votre gestionnaire (entrée « Nova – base dev »). L'application n'utilise pas ce mot de passe : elle n'est pas touchée.
+2. Le mot de passe de la base dev ne doit contenir que des lettres, des chiffres et `. _ ~ -`. S'il contient d'autres caractères, ou si vous ne l'avez plus : *Project Settings › Database › Reset database password* du projet dev, générez un mot de passe fait seulement de lettres et de chiffres, puis rangez-le dans Bitwarden (entrée « Nova – mot de passe base d'essai »). L'application n'utilise pas ce mot de passe : elle n'est pas touchée.
 3. Sur GitHub, dans le dépôt : *Settings › Secrets and variables › Actions*, *New repository secret*. Nom : `RESTAURATION_URL_BASE_DEV`. Valeur : l'adresse de l'étape 1, en remplaçant `[YOUR-DATABASE-PASSWORD]`, **crochets compris**, par le mot de passe de la base dev. Résultat attendu : `postgresql://postgres.<identifiant dev>:MotDePasseDeLaBase@aws-….pooler.supabase.com:5432/postgres`, sans `[`, sans `]` ni espace.
 
 La connexion directe (`db.<identifiant>.supabase.co`) ne convient pas : GitHub ne sait pas la joindre. Le port `6543` ne convient pas non plus. La tâche refuse ces deux adresses, et refuse aussi une adresse dev qui viserait le même projet que prod.
@@ -123,12 +128,12 @@ Les autres commandes d'installation restent utilisables sur dev si besoin. Par e
 
 1. **Gardez l'état actuel.** Lancez d'abord à la main la tâche *Sauvegarde de nuit* (*Actions › Sauvegarde de nuit › Run workflow*), et **attendez sa coche verte** avant de continuer. Elle conserve 7 jours une copie de la base telle qu'elle est maintenant, au cas où il faudrait y revenir. Cette copie devient la sauvegarde la plus récente : c'est pourquoi, pour prod, la tâche de restauration exige le nom exact de la sauvegarde voulue.
 2. **Prévenez vos collègues** de ne pas utiliser l'application pendant la restauration (quelques minutes) : une modification faite pendant le chargement le fait échouer, et la restauration est alors annulée.
-3. **Choisissez la sauvegarde.** *Actions › Sauvegarde de nuit*, ouvrez la dernière exécution réussie **avant** le problème. Sa partie *Artifacts* donne le nom `sauvegarde-prod-AAAA-MM-JJ-HHMM` (heure de Paris).
+3. **Choisissez la sauvegarde.** *Actions › Sauvegarde de nuit*, ouvrez la dernière exécution réussie **avant** le problème. Sa partie *Artifacts* donne le nom `sauvegarde-prod-AAAA-MM-JJ-HHMM` (heure de Paris). Relevez ensuite, dans le journal technique de prod, les références des lignes `demande_supprimee` plus récentes que cette heure : ces demandes ont été effacées, souvent à la demande de la personne, et la restauration va les faire revenir. Le nom de la sauvegarde est en heure de Paris, `date_creation` en UTC : retirez 1 h en hiver, 2 h en été avant de filtrer. Relevez aussi les suppressions notées depuis cette date dans le registre RGPD et incidents de Nova ([`support.md`](support.md#qui-fait-quoi)) : une suppression peut manquer au journal. Il faudra supprimer de nouveau toutes ces demandes après l'étape 5 ([`donnees-personnelles.md`](donnees-personnelles.md#sauvegardes-et-copies)). Le journal sera lui aussi remis à l'heure de la sauvegarde : relevez-les **avant** l'étape 4.
 4. **Lancez la restauration.** *Actions › Restaurer une sauvegarde › Run workflow* : branche `main`, *Base à remplacer* `prod`, *Nom de l'artefact* = le nom de l'étape 3 (obligatoire pour prod). Dans *Pour prod seulement*, recopiez exactement `RESTAURER LA PRODUCTION`, en majuscules. Sans cette phrase exacte ou sans nom, la tâche s'arrête avant de télécharger quoi que ce soit.
 5. **Vérifiez en production** comme à l'étape 5, points 2 et 3, sur l'adresse de production.
 6. **Prévenez** les personnes qui ont travaillé depuis l'heure de la sauvegarde : leurs dernières actions (changements de statut, comptes) sont à refaire. Les demandeurs qui ont déposé une demande depuis cette heure-là devront la redéposer.
 
-**Projet prod perdu** (supprimé, inaccessible) : créez un nouveau projet prod et refaites, sur ce projet, les étapes 2 et 3 de l'Installation ([réglages Auth, migrations](deploiement.md#installation)). Mettez à jour le secret `SAUVEGARDE_URL_BASE_PROD` avec l'adresse *Session pooler* du nouveau projet, puis restaurez comme ci-dessus. Les comptes reviennent avec la sauvegarde : ne recréez pas l'administrateur. Mettez enfin à jour les variables de Vercel ([Mise en ligne, étape 4](deploiement.md#4-variables-denvironnement)) et redéployez. Ce cas n'a pas été essayé.
+**Projet prod perdu** (supprimé, inaccessible) : créez un nouveau projet prod et refaites, sur ce projet, les étapes 2 et 3 de l'Installation ([réglages Auth, migrations](deploiement.md#installation)). Mettez à jour le secret `SAUVEGARDE_URL_BASE_PROD` avec l'adresse *Session pooler* du nouveau projet, puis restaurez comme ci-dessus. Les comptes reviennent avec la sauvegarde : ne recréez pas l'administrateur. Le journal de l'ancien projet n'est plus lisible : après la restauration, supprimez de nouveau les demandes effacées depuis la sauvegarde d'après le registre RGPD et incidents de Nova ([`donnees-personnelles.md`](donnees-personnelles.md#sauvegardes-et-copies)). Mettez enfin à jour les variables de Vercel ([Mise en ligne, étape 4](deploiement.md#4-variables-denvironnement)) et redéployez. Ce cas n'a pas été essayé.
 
 ### Messages possibles
 
@@ -245,7 +250,7 @@ Tant que vous n'êtes pas revenu à une version récente ([étape 5](#5-revenir-
 Une fois la correction prête, ou à la fin d'un essai :
 
 1. **Pour remettre le déploiement récent** (fin d'essai, fausse alerte) : onglet *Deployments*, menu « … » tout à droite de la ligne du déploiement récent (son badge *Production* est rouge depuis le retour arrière), **Promote**, puis confirmez dans la fenêtre qui s'ouvre. C'est le chemin qui a marché avec l'offre *Hobby* lors de l'essai du 29 novembre 2026 : la page du déploiement indique ensuite *Production — Current*. Ne choisissez pas *Redeploy* (il reconstruit la version au lieu de remettre celle qui existe).
-2. **Pour publier une version corrigée** : suivez [`deploiement.md`, « Tag de version »](deploiement.md#8-tag-de-version), avec un **nouveau** numéro, plus grand que celui de la version annulée (par exemple `0.3.1` après `0.3.0`). Après l'envoi sur `main`, le nouveau déploiement apparaît dans *Deployments* sans être en ligne : mettez-le en ligne par **Promote**, comme au point 1, vérifiez-le en production, puis posez le tag.
+2. **Pour publier une version corrigée** : suivez [`deploiement.md`, « Publier une nouvelle version »](deploiement.md#publier-une-nouvelle-version), avec un **nouveau** numéro, plus grand que celui de la version annulée (par exemple `0.3.1` après `0.3.0`). Après l'envoi sur `main`, le nouveau déploiement apparaît dans *Deployments* sans être en ligne : mettez-le en ligne par **Promote**, comme au point 1, vérifiez-le en production, puis posez le tag.
 3. La documentation de Vercel décrit aussi un bouton **Manage** sur la tuile *Production Deployment* pendant un retour arrière ; il n'a pas été regardé lors de l'essai. En dernier recours, la ligne de commande de Vercel (`vercel promote <adresse du déploiement>`, outil à installer à part) fait la même chose que *Promote* ; elle n'a pas été essayée.
 4. Vérifiez le menu (« Version v<récente> »), et que la tuile *Production Deployment* n'affiche plus l'avertissement : l'envoi suivant sur `main` partira de nouveau en production.
 
@@ -304,7 +309,7 @@ L'essai réel prouve que le retour arrière marche en moins de 15 minutes (NFR-5
 
 **Avant l'essai :**
 
-- **v0.3.0 est publiée et taguée** selon [`deploiement.md`, « Tag de version »](deploiement.md#8-tag-de-version) : vérifications sur dev, migrations nouvelles sur prod, envoi de `main`, vérifications en production, tag `v0.3.0`. Le menu de production affiche « Version v0.3.0 ».
+- **v0.3.0 est publiée et taguée** selon [`deploiement.md`, « Publier une nouvelle version »](deploiement.md#publier-une-nouvelle-version) : vérifications sur dev, migrations nouvelles sur prod, envoi de `main`, vérifications en production, tag `v0.3.0`. Le menu de production affiche « Version v0.3.0 ».
 - **Rien d'autre n'a été envoyé sur `main` depuis.** Sinon, le déploiement précédent serait lui aussi en v0.3.0 et le menu ne changerait pas.
 - **Le déploiement précédent affiche v0.2.0** : c'est celui du dernier envoi avant v0.3.0 ([étape 1](#1-avant-de-commencer), point 4). Il contient les epics 3 et 4 et la story 5.1, envoyés sur `main` après le tag `v0.2.0` sans changer le numéro : il affiche « Version v0.2.0 » sans être exactement le code du tag `v0.2.0`. C'est sans importance pour l'essai.
 - **Le déploiement précédent a les mêmes migrations que v0.3.0** : la commande suivante n'affiche rien.
@@ -347,4 +352,105 @@ Le premier essai réel en production prouve que la version précédente revient 
 
 | Date | Durée | Versions | Résultat |
 |---|---|---|---|
-| 29 nov. 2026, 7 h 20 | Environ 5 min (de 7 h 20 à 7 h 25, heures relevées sur les captures d'écran) | v0.3.0 → v0.2.0 → v0.3.0 (`8d1aa5c` → `bf9db39` → `8d1aa5c`) | Réussi : « Version v0.2.0 » dans le menu, liste et demandes intactes ; une demande déposée pendant le retour arrière (NOVA-2026-0003, 7 h 27) est toujours là après le retour à v0.3.0. Retour à v0.3.0 par *Deployments* › « … » › *Promote* (bouton *Manage* non regardé). Reste à vérifier : le prochain envoi sur `main` part bien seul en production. |
+| 29 nov. 2026, 7 h 20 | Environ 5 min (de 7 h 20 à 7 h 25, heures relevées sur les captures d'écran) | v0.3.0 → v0.2.0 → v0.3.0 (`8d1aa5c` → `bf9db39` → `8d1aa5c`) | Réussi : « Version v0.2.0 » dans le menu, liste et demandes intactes ; une demande déposée pendant le retour arrière (NOVA-2026-0003, 7 h 27) est toujours là après le retour à v0.3.0. Retour à v0.3.0 par *Deployments* › « … » › *Promote* (bouton *Manage* non regardé). Vérifié le 29 nov. 2026 : l'envoi suivant sur `main` (`9385ea5`) est bien parti seul en production. |
+
+## Consulter le journal technique
+
+Le journal technique garde les **erreurs** et les **événements importants** de la production : connexions, comptes, suppressions de demandes, sauvegardes. C'est là que le support de niveau 2 retrouve une erreur signalée ([`support.md`](support.md#retrouver-une-erreur-signalée)). Les journaux de Vercel, eux, ne sont gardés qu'**une heure**.
+
+Il n'existe aucun écran du journal dans l'application : on le lit dans le tableau de bord de Supabase. Il faut donc l'accès au projet **prod** ([`securite-acces.md`](securite-acces.md#qui-a-accès-à-quoi)).
+
+### Ouvrir le journal
+
+1. Tableau de bord Supabase du projet **prod**, *Table Editor*, table `journal_technique`.
+2. Triez par `date_creation`, ordre décroissant : les lignes les plus récentes en premier.
+3. Filtrez avec le bouton *Filter* : par exemple `code_erreur` = `7F3A`, ou `evenement` = `erreur_inattendue`.
+
+Ne modifiez ni ne supprimez jamais une ligne : on ne fait que lire.
+
+| Colonne | Contenu |
+|---|---|
+| `date_creation` | Date et heure de l'événement, en **temps universel** (UTC, `+00`). L'heure de Paris a 1 h de plus en hiver, 2 h de plus en été : « 9 h 14 » à Paris le 29 novembre correspond à `08:14` dans le journal. |
+| `niveau` | `info`, `avertissement` ou `erreur`. |
+| `evenement` | Ce qui s'est passé (liste ci-dessous). |
+| `details` | Quelques précisions : la page en erreur, l'action, la référence de la demande supprimée… Jamais de mot de passe, ni de nom, coordonnées ou texte d'un demandeur. |
+| `code_erreur` | Le code court affiché à l'écran d'erreur (« Code : 7F3A »), pour les erreurs seulement. |
+
+### Les événements
+
+La liste est fermée : la base refuse tout autre événement.
+
+| Événement | Quand | Détails |
+|---|---|---|
+| `connexion_reussie` | Une personne se connecte. | Email, identifiant du compte. |
+| `connexion_echouee` | Connexion refusée (mot de passe faux, email inconnu, compte désactivé). | Email **tapé**, qui n'est pas forcément celui d'un compte ; motif. |
+| `connexion_bloquee` | 5 échecs d'affilée en moins de 15 minutes pour un même email : la connexion est bloquée un moment. | Email tapé. |
+| `compte_cree` | Un compte est créé (écran *Comptes* ou commande d'installation). | Identifiant, email, rôle, auteur. |
+| `role_modifie` | Le rôle d'un compte change. | Identifiant, email, ancien et nouveau rôle, auteur. |
+| `compte_desactive`, `compte_reactive` | Un compte est désactivé ou réactivé. | Identifiant, email, auteur. |
+| `mot_de_passe_reinitialise` | Un administrateur réinitialise un mot de passe. | Identifiant, email, auteur. Jamais le mot de passe. |
+| `demande_supprimee` | Un administrateur supprime une demande. | Référence de la demande, identifiant de l'administrateur. Rien d'autre sur la demande. |
+| `parametres_modifies` | Les coordonnées de Nova changent (écran *Informations générales* ou commande d'installation). | Auteur. |
+| `erreur_inattendue` | Une erreur imprévue sur le serveur : écran « Une erreur inattendue s'est produite. », ou message « … n'a pas pu être … Réessayez. ». | Pour une page : `page`, `route`, `type`. Pour une action (bouton, formulaire) : `type` = `action` et le nom de l'`action`. |
+| `sauvegarde_reussie` | La sauvegarde de nuit a réussi. | Nom du fichier, numéro de l'exécution GitHub, taille. |
+| `anonymisation`, `envoi_refuse` | Prévus pour l'anonymisation et l'anti-spam, qui ne sont **pas réalisés** : jamais écrits aujourd'hui. | — |
+
+### Ce que le journal ne dit pas
+
+- Les erreurs survenues **dans le navigateur** (l'écran d'erreur s'affiche **sans** « Code : … ») ne sont pas écrites dans le journal. On n'a que l'heure et la page données par la personne : il faut refaire le geste pour voir l'erreur.
+- Le journal donne le code, la page ou l'action, pas le message complet de l'erreur. Pour une erreur d'action, le message complet est dans les journaux de Vercel (*Logs* du projet), avec le même code, mais **pendant une heure seulement** : regardez-les tout de suite.
+
+### Durée de conservation
+
+Les lignes du journal sont gardées **12 mois** ([`donnees-personnelles.md`](donnees-personnelles.md#durées-de-conservation)). Rien ne les efface encore automatiquement : la purge est un travail reporté. Les premières lignes datent de novembre 2026 : la purge doit exister **avant novembre 2027**. Elle se fera par une migration ou par la tâche de nuit, jamais à la main dans le tableau de bord.
+
+## Mettre à jour
+
+Mettre à jour, c'est passer à une version plus récente d'une bibliothèque ou d'un outil utilisé par Nova : Next.js, les bibliothèques de Supabase, Node.js, la ligne de commande de Supabase, les tâches GitHub. Une mise à jour peut corriger une faille, mais aussi changer un comportement : elle se vérifie toujours sur dev, puis se publie comme une nouvelle version.
+
+Cette procédure n'a pas encore été suivie depuis la mise en ligne (non essayé) : aucune bibliothèque n'a été mise à jour depuis v0.1.0.
+
+### Quand
+
+- **Une fois par mois**, avec la [vérification de la sauvegarde](#vérification-mensuelle-de-la-sauvegarde-de-nuit) : regarder s'il y a des mises à jour, surtout de sécurité.
+- **Tout de suite** quand une faille est annoncée pour une bibliothèque utilisée (résultat de `npm audit`, alerte de GitHub ou de Vercel).
+- Une mise à jour **majeure** (le premier chiffre change, par exemple Next.js 16 → 17) se prépare à part, jamais en même temps qu'une autre.
+
+### Où sont fixées les versions
+
+| Quoi | Où | À savoir |
+|---|---|---|
+| Bibliothèques (Next.js, React, Supabase, tests…) | `package.json` et `package-lock.json` | `next` et `eslint-config-next` portent toujours le même numéro. |
+| Node.js | `package.json`, `"engines": { "node": "24.x" }` | Vercel le lit à chaque déploiement ([`deploiement.md`, Mise en ligne, étape 5](deploiement.md#5-région-et-version-de-nodejs)). |
+| Ligne de commande de Supabase | `package.json` (`"supabase": "^3.0.0"`, une plage de versions), `package-lock.json` (la version **exacte** installée) **et** `.github/workflows/sauvegarde-nuit.yml` (`version: 3.0.0`) | La version exacte de `package-lock.json` et celle de la tâche doivent rester identiques : la sauvegarde utilise la même version que le poste. |
+| Tâches GitHub (`actions/checkout`, `supabase/setup-cli`…) | `.github/workflows/*.yml`, lignes `uses:` | Chaque tâche est fixée par son empreinte, suivie de son numéro en commentaire (`# v7.0.1`). |
+| Supabase et Vercel eux-mêmes | Chez eux | Ils se mettent à jour seuls. Lisez leurs emails : une mise à jour de la base (Postgres) peut être annoncée à l'avance. |
+
+### Pas à pas
+
+1. **Sur dev**, partez de `main` à jour (`git switch main`, puis `git pull`).
+2. **Regardez ce qui est à mettre à jour** :
+
+   ```bash
+   npm outdated
+   npm audit
+   ```
+
+   `npm outdated` liste les bibliothèques qui ont une version plus récente ; `npm audit` liste celles qui ont une faille connue.
+3. **Mettez à jour une famille à la fois**, par exemple Next.js :
+
+   ```bash
+   npm install next@<version> eslint-config-next@<version>
+   ```
+
+   Pour Next.js, lisez d'abord les guides fournis avec la bibliothèque, dans `node_modules/next/dist/docs/`, et tenez compte de ses avis d'abandon (fonctions appelées à disparaître). Pour les autres, lisez les notes de version de la bibliothèque.
+4. **Vérifiez tout sur dev** : les commandes de [`deploiement.md`, Mise en ligne, étape 1](deploiement.md#1-tout-vérifier-sur-dev), puis un parcours rapide à l'écran (`npm run dev`).
+5. **Publiez** comme une nouvelle version, avec un numéro de correction (`0.3.0` → `0.3.1`) : [`deploiement.md`, « Publier une nouvelle version »](deploiement.md#publier-une-nouvelle-version).
+
+Cas particuliers :
+
+- **Ligne de commande de Supabase** : installez la version voulue (`npm install supabase@<version>`, qui met à jour `package.json` et `package-lock.json`), écrivez **la même** dans `sauvegarde-nuit.yml`, publiez, puis lancez à la main la *Sauvegarde de nuit* (*Actions › Sauvegarde de nuit › Run workflow*) et un [essai de restauration sur dev](#4-essai-sur-dev-pas-à-pas). Les deux doivent avoir une coche verte.
+- **Tâches GitHub** : remplacez l'empreinte et le numéro en commentaire par ceux de la nouvelle version (page *Releases* de la tâche sur GitHub), puis faites les mêmes deux lancements à la main.
+- **Node.js** : changez `engines` dans `package.json`, installez la même version sur le poste, vérifiez sur dev, publiez, puis contrôlez dans Vercel (*Settings › Build and Deployment*) la version utilisée.
+
+Si une mise à jour casse la production, revenez à la version précédente ([Revenir à la version précédente](#revenir-à-la-version-précédente)) : la base n'est pas touchée.

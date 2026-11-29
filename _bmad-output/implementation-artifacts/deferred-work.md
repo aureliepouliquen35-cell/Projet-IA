@@ -142,3 +142,9 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-1-restaurer-sauvegarde.md`
   summary: Faire tourner automatiquement le SQL de restauration (vider, recharger, comptage NV001, annulation) sur un vrai Postgres qui a les migrations.
   evidence: Les tests de restaurer.sh utilisent un faux psql ; les droits du rôle postgres sur auth.*, session_replication_role et le format réel de l'export ne sont éprouvés qu'à l'essai manuel sur dev (medium, non vérifié). Il faudrait un banc Postgres (service dans GitHub Actions ou supabase start).
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-3-rediger-documentation-exploitation.md`
+  summary: Purger automatiquement `journal_technique` des lignes de plus de 12 mois (par exemple dans la tâche de nuit, ou par une fonction SQL appelée par elle), avant novembre 2027.
+  evidence: Décision d'Aurel du 29 nov. 2026 : conservation fixée à 12 mois (docs/donnees-personnelles.md, « Durées de conservation »), purge reportée sans code dans la story 5.3. Les premières lignes datent de novembre 2026 ; aujourd'hui rien ne les efface, et tous les droits sur la table sont retirés (même à `service_role`) : la purge demande une fonction `security definer` dédiée, par migration. Complète l'entrée de la story 1.2 (durée désormais fixée à 12 mois).
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-3-rediger-documentation-exploitation.md`
+  summary: Rapprocher les fonctions Vercel de la base prod : `vercel.json` passe de `cdg1` (Paris) à `dub1` (Dublin), puisque nova-prod est en `eu-west-1` (Irlande).
+  evidence: Vérifié par Aurel le 29 nov. 2026 : nova-prod est en `eu-west-1`, dev en `eu-west-3` (Paris). Chaque lecture de la base fait l'aller-retour Paris–Irlande. La story 5.3 interdit de modifier `vercel.json` ; docs/deploiement.md (Mise en ligne, étapes 2 et 5) décrit l'état réel en attendant. Les essais sur le poste visent dev (Paris) : à mesurer avant de changer.

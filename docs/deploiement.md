@@ -1,8 +1,155 @@
 # Déploiement de Nova Services
 
-Ce document décrit la mise en place de Nova Services sur un projet Supabase. Il décrit aussi la [mise en ligne](#mise-en-ligne) (story 1.12) et la [sauvegarde de nuit](#sauvegarde-de-nuit) de la base prod (story 1.13) ; il sera complété par l'exploitation (epic 5).
+Ce document dit d'abord comment [publier une nouvelle version](#publier-une-nouvelle-version) de Nova Services : c'est la partie à suivre à chaque mise en production. Il décrit ensuite la mise en place, faite une seule fois : l'[installation](#installation) sur un projet Supabase, la [mise en ligne](#mise-en-ligne) sur Vercel et la [sauvegarde de nuit](#sauvegarde-de-nuit) de la base prod.
+
+Le reste de l'exploitation (restauration, retour arrière, mises à jour, journal technique) est dans [`maintenance.md`](maintenance.md). Le sommaire de la documentation est dans [`README.md`](README.md).
 
 Deux projets Supabase existent : **dev** (poste local, essais) et **prod** (production Vercel). Faites toujours chaque étape sur **dev** d'abord, vérifiez-la, puis seulement sur **prod**.
+
+## Publier une nouvelle version
+
+Il n'y a pas de bouton « Publier » : **chaque envoi de la branche `main` sur GitHub met en ligne une nouvelle version**. Vercel la construit, puis la publie seul, en quelques minutes. Ce pas à pas dit quoi faire avant cet envoi, puis après.
+
+**Les commits de la version restent sur votre poste jusqu'à l'étape 7.** Le code et les migrations de la version sont enregistrés (`git commit`) sur votre poste, sur `main`, mais **pas envoyés**. Un `git push` fait plus tôt, même d'un seul commit, met ce commit en production tout de suite, sans les vérifications ni les migrations des étapes 4 à 6.
+
+Ce pas à pas est écrit pour **la personne qui publie** : en général, le développeur du projet (niveau 2). « **Demandez de l'aide** » veut dire : au développeur du projet (niveau 2) ; si c'est vous, au **suppléant** du niveau 2 nommé par Nova ([`support.md`](support.md#qui-fait-quoi)).
+
+Il suppose que la mise en place est faite (installation, mise en ligne, sauvegarde de nuit : parties suivantes de ce document). Il n'a pas encore été suivi, tel quel, par une personne qui n'a pas développé le projet (non essayé).
+
+### Ce qu'il faut avant la première fois
+
+**Les accès** ([`securite-acces.md`](securite-acces.md#qui-a-accès-à-quoi)) :
+
+- **GitHub** : un compte avec le droit d'écrire dans le dépôt ;
+- **Vercel** : le projet Nova Services est sur l'offre *Hobby*, qui n'a **pas de membres** : il appartient à **un seul compte personnel**, jamais partagé. La personne qui publie est celle qui détient ce compte. Pour confier la publication à quelqu'un d'autre, il faut transférer le projet sur son propre compte Vercel, ou passer à l'offre *Pro*, qui accepte plusieurs membres (non essayé) ;
+- **Supabase** : l'accès aux projets **dev** et **prod** ;
+- **Bitwarden** : le mot de passe de la base prod, si la ligne de commande le demande (étape 6).
+
+**Le poste**, une seule fois :
+
+1. Installez **Git** et **Node.js 24** (la version utilisée par Vercel, écrite dans `package.json`).
+2. Récupérez le dépôt et ses dépendances :
+
+   ```bash
+   git clone <adresse du dépôt GitHub>
+   cd <dossier du dépôt>
+   npm install
+   ```
+
+3. Installez **gitleaks**, l'outil qui cherche les secrets avant chaque envoi. Sous Windows : `winget install Gitleaks.Gitleaks`, puis ouvrez un nouveau terminal.
+4. Installez le navigateur du test automatique : `npx playwright install chromium`.
+5. Créez `.env.local` : copie de `.env.example`, remplie avec les valeurs du projet **dev**. Les commentaires de `.env.example` disent où trouver chaque valeur. Ajoutez-y `E2E_EMAIL` et `E2E_MOT_DE_PASSE`, les identifiants du collaborateur de test de dev ([Mise en ligne, étape 1](#1-tout-vérifier-sur-dev)). Ce fichier n'est jamais envoyé sur GitHub.
+6. Reliez la ligne de commande de Supabase au projet **dev** :
+
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <identifiant dev>
+   ```
+
+   L'identifiant est dans l'adresse du tableau de bord du projet : `https://supabase.com/dashboard/project/<identifiant>`.
+
+### Pas à pas
+
+Toutes les commandes se tapent dans un terminal ouvert dans le dossier du dépôt. Dans les exemples, la nouvelle version est `0.4.0` : remplacez-la par la vôtre.
+
+1. **Partez de `main` à jour.**
+
+   ```bash
+   git switch main
+   git pull
+   git status
+   git log --oneline origin/main..HEAD
+   ```
+
+   `git status` doit répondre `nothing to commit, working tree clean`. Sinon, des fichiers ont été changés sur ce poste et pas encore enregistrés : ne publiez pas avant de savoir s'ils doivent partir avec la version.
+
+   La dernière commande liste les commits enregistrés sur ce poste et **pas encore envoyés** : ce sont eux que la version va publier. Vérifiez que ce sont bien ceux attendus. Si la liste est vide, il n'y a rien à publier.
+2. **Choisissez le numéro.** Il doit être **plus grand que tous les numéros déjà mis en ligne** : ceux des tags, et aussi celui d'une version annulée par un retour arrière sans avoir été taguée. Les deux commandes suivantes les donnent :
+
+   ```bash
+   git tag --sort=-v:refname
+   git log origin/main -p --format= -- package.json | grep '^+ *"version"'
+   ```
+
+   La première liste les tags, le plus grand en premier (par exemple `v0.3.0`). La seconde liste chaque numéro déjà envoyé sur `main`, donc déjà mis en ligne (par exemple `"version": "0.3.0"`). Prenez le plus grand des deux listes, puis :
+   - correction seule : le dernier chiffre augmente (`0.3.0` → `0.3.1`) ;
+   - nouvelle fonction : le chiffre du milieu augmente et le dernier revient à 0 (`0.3.1` → `0.4.0`).
+
+   Un numéro ne se réutilise jamais, sauf celui d'une construction qui n'a jamais été en ligne (*Error* sur Vercel, voir [Si quelque chose ne va pas](#si-quelque-chose-ne-va-pas)).
+3. **Écrivez le numéro dans le code.**
+
+   ```bash
+   npm version 0.4.0 --no-git-tag-version
+   git diff
+   ```
+
+   La commande change seulement la ligne `"version"` de `package.json` et de `package-lock.json` (sans le `v`). C'est ce numéro que le menu de l'espace interne affichera. `git diff` ne doit montrer que ces changements de numéro.
+4. **Cherchez les migrations nouvelles, et appliquez-les sur dev.** Ce qui est sur `origin/main` est déjà en ligne, avec ses migrations. Les migrations de la version sont donc :
+
+   ```bash
+   git diff --name-status origin/main HEAD -- supabase/migrations
+   ```
+
+   - Rien d'affiché : la version ne change pas la base, passez à l'étape 5.
+   - Une ligne qui commence par `M`, `D` ou `R` (fichier de migration modifié, supprimé ou renommé) : **arrêtez-vous** et demandez de l'aide. Une migration déjà appliquée ne change jamais.
+   - Des lignes `A` seulement : ce sont des migrations nouvelles. Sur **dev** (la ligne de commande est reliée à dev), lancez `npx supabase migration list --remote`. Elles doivent figurer dans les colonnes *Local* et *Remote*. Sinon : `npx supabase db push --remote`, puis relancez `migration list`.
+
+   Une migration nouvelle reste toujours compatible avec la version en ligne ([règle des migrations](maintenance.md#7-la-version-annulée-a-modifié-la-base)). Une migration qui retire ou renomme une table, une colonne ou une fonction n'est pas à publier ainsi : demandez de l'aide.
+5. **Vérifiez tout sur dev.** Lancez, dans l'ordre, les commandes de la [Mise en ligne, étape 1](#1-tout-vérifier-sur-dev) : `npm run lint`, `npx tsc --noEmit`, `npm run test`, `npm run build`, `npm run test:e2e`, `npm run secrets`. Chacune doit se terminer sans erreur. Si l'une échoue, arrêtez-vous : rien n'est encore publié (voir [Si quelque chose ne va pas](#si-quelque-chose-ne-va-pas)).
+6. **Appliquez les migrations nouvelles sur prod, avant l'envoi.** Seulement s'il y a des lignes `A` à l'étape 4 :
+   1. Appliquez-les :
+
+      ```bash
+      npx supabase link --project-ref <identifiant prod>
+      npx supabase db push --remote
+      npx supabase migration list --remote
+      ```
+
+      Avant de confirmer, vérifiez que l'identifiant affiché (`Target: project … (<identifiant>)`) est bien celui de **prod**. Si un mot de passe est demandé, c'est celui de la base prod (Bitwarden). La dernière commande doit montrer toutes les migrations dans *Local* et *Remote*.
+   2. **Reliez de nouveau la ligne de commande à dev** : `npx supabase link --project-ref <identifiant dev>`.
+   3. **Vérifiez que la version en ligne marche toujours** avec la base modifiée : sur l'adresse de production, la liste des demandes s'affiche, et une demande s'ouvre avec son historique. Sinon, n'envoyez rien et demandez de l'aide tout de suite ([`maintenance.md`, « La version annulée a modifié la base », cas 2](maintenance.md#7-la-version-annulée-a-modifié-la-base)).
+7. **Enregistrez et envoyez.**
+
+   ```bash
+   git add package.json package-lock.json
+   git commit -m "chore: passe en 0.4.0"
+   git log --oneline origin/main..HEAD
+   git push origin main
+   git log -1 --format=%h
+   ```
+
+   `git log --oneline origin/main..HEAD` doit lister les commits de l'étape 1, plus celui du numéro : l'envoi les publie **tous ensemble**. La dernière commande affiche les 7 premiers caractères du commit envoyé : notez-les. **L'envoi lance la mise en production.**
+8. **Suivez la construction sur Vercel.** Sur [vercel.com](https://vercel.com), projet Nova Services, onglet *Deployments* : une nouvelle ligne porte le commit noté à l'étape 7. Elle passe de *Building* à **Ready** en quelques minutes, et devient le déploiement de production en ligne (*Current*). Les intitulés de Vercel peuvent légèrement varier.
+9. **Vérifiez en production.** Ouvrez l'adresse de production (*Settings › Domains* du projet Vercel) dans un **nouvel onglet** et connectez-vous à l'espace interne :
+   1. en bas du menu, à gauche : « Version v0.4.0 » ;
+   2. le formulaire de dépôt s'ouvre (sans déposer de demande : pas de demande d'essai en production) ;
+   3. la liste des demandes s'affiche, et une demande récente s'ouvre avec son historique.
+
+   Si l'un de ces points ne va pas, revenez à la version précédente ([`maintenance.md`, « Revenir à la version précédente »](maintenance.md#revenir-à-la-version-précédente)), et ne posez pas le tag.
+10. **Posez le tag**, seulement si l'étape 9 est bonne :
+
+    ```bash
+    git tag -a v0.4.0 -m "v0.4.0 : <ce que la version change, en quelques mots>"
+    git push origin v0.4.0
+    ```
+
+    Le tag, la `version` de `package.json` et la ligne du menu portent toujours le même numéro (`v0.4.0`, `0.4.0`, « Version v0.4.0 »). Le tag sert à retrouver le code exact d'une version, par exemple pour [revenir plus loin que la version précédente](maintenance.md#6-revenir-plus-loin-que-la-version-précédente).
+11. **Surveillez l'heure qui suit, puis prévenez.**
+    1. Pendant l'heure qui suit l'envoi, regardez deux ou trois fois le journal technique de prod ([`maintenance.md`, « Consulter le journal technique »](maintenance.md#consulter-le-journal-technique)) : filtre `evenement` = `erreur_inattendue`, lignes plus récentes que l'heure de l'envoi (le journal est en UTC : retirez 1 h en hiver, 2 h en été). De nouvelles lignes après l'envoi : voyez si la version en est la cause, et revenez si besoin à la version précédente. Les journaux de Vercel ne gardent qu'une heure : c'est le moment d'y regarder.
+    2. Prévenez le niveau 1 ([`support.md`](support.md#qui-fait-quoi)) : le nouveau numéro (« Version v0.4.0 ») et ce que la version change, en quelques mots.
+
+### Si quelque chose ne va pas
+
+| Situation | Ce qu'il faut faire |
+|---|---|
+| `git pull` ou `git push` refuse, avec `rejected` ou `fetch first` | Quelqu'un a envoyé sur `main` entre-temps. Faites `git pull`, puis refaites les étapes 2 à 6 avant de renvoyer : les commits reçus sont déjà en ligne et peuvent avoir changé le numéro, ou apporter des migrations à vérifier. Si git signale un conflit sur `package.json` ou `package-lock.json`, arrêtez-vous et demandez de l'aide. |
+| Une commande de l'étape 5 échoue | Rien n'est publié. Ne passez pas outre. Les messages de `npm run test:e2e` sont expliqués dans la [Mise en ligne, étape 1](#1-tout-vérifier-sur-dev). Sinon, demandez de l'aide, avec le message. |
+| `npm run secrets` signale un secret | **N'envoyez rien.** Voir [`securite-acces.md`, « Un secret a fuité »](securite-acces.md#un-secret-a-fuité). |
+| `npx supabase db push --remote` échoue sur prod | N'envoyez pas `main`. Reliez la ligne de commande à dev, faites la vérification de l'étape 6, point 3, puis demandez de l'aide avec le message. Ne corrigez jamais la base de prod à la main. |
+| La construction passe à *Error* sur Vercel | La production garde la version précédente : Vercel ne met en ligne qu'une construction réussie. La fin du journal de construction (cliquez sur la ligne) dit pourquoi. Une variable manquante se corrige dans *Settings › Environment Variables* ([Mise en ligne, étape 4](#4-variables-denvironnement)), puis *Redeploy*. Sinon, corrigez, refaites l'étape 5 et renvoyez. Cette version n'a jamais été en ligne : c'est le seul cas où son numéro peut être gardé. |
+| La construction est *Ready* mais n'est pas en ligne (pas *Current*) | Un retour arrière est en cours : Vercel ne publie plus les envois. Mettez la version en ligne par *Promote* ([`maintenance.md`, « Revenir à la version récente »](maintenance.md#5-revenir-à-la-version-récente)). |
+| Le menu affiche toujours l'ancien numéro | Rechargez la page (F5). Si le numéro ne change pas, vérifiez dans *Deployments* que le nouveau déploiement est bien *Current* (ligne précédente). |
+| La nouvelle version a un défaut | Revenez à la version précédente ([`maintenance.md`](maintenance.md#revenir-à-la-version-précédente)). Elle a été en ligne : la version corrigée prendra un numéro plus grand, même sans tag posé. |
 
 ## Installation
 
@@ -180,7 +327,7 @@ En cas d'échec, Playwright garde une trace dans `test-results/` et un rapport d
 ### 2. Projet Supabase prod
 
 1. Sur [supabase.com](https://supabase.com/dashboard), *New project*, dans la même organisation que dev, offre *Free*.
-2. Nom : par exemple `nova-prod`. Région : **Europe (Paris)** (`eu-west-3`), pour que les données restent en Europe et près des fonctions Vercel (étape 5).
+2. Nom : par exemple `nova-prod`. Région : une région d'**Europe**, pour que les données restent en Europe. Le projet `nova-prod` a été créé en **Europe de l'Ouest (Irlande)** (`eu-west-1`) ; le projet dev est à **Paris** (`eu-west-3`).
 3. Le mot de passe de la base est généré par Supabase : rangez-le dans votre gestionnaire de mots de passe, nulle part ailleurs. Il ne sert pas à l'application.
 4. Suivez ensuite les étapes 1 à 5 de la partie [Production](#7-production) de l'installation : réglages Auth, migrations par la ligne de commande (jamais à la main), premier administrateur de prod, coordonnées de Nova, puis effacement de `.env.prod.local`. Faites les vérifications indiquées à chaque étape, sur le tableau de bord du projet **prod**.
 
@@ -217,7 +364,7 @@ Dans *Settings › Environment Variables* du projet Vercel, créez chaque variab
 
 Ces deux réglages sont dans le dépôt ; Vercel les lit à chaque déploiement :
 
-- `vercel.json` : `"regions": ["cdg1"]`, les fonctions de l'application tournent à **Paris**, près du projet Supabase prod (A-H2). À vérifier dans *Settings › Functions* : *Function Region* = Paris, France (`cdg1`).
+- `vercel.json` : `"regions": ["cdg1"]`, les fonctions de l'application tournent à **Paris** (A-H2). À vérifier dans *Settings › Functions* : *Function Region* = Paris, France (`cdg1`). La base prod est en Irlande (`eu-west-1`, étape 2), pas à Paris : chaque lecture de la base fait donc l'aller-retour Paris–Irlande. Rapprocher les fonctions de la base (Dublin, `dub1`) est un travail reporté.
 - `package.json` : `"engines": { "node": "24.x" }`, Vercel construit et exécute l'application avec **Node.js 24** (A-H3). À vérifier dans *Settings › Build and Deployment* : *Node.js Version* = 24.x.
 
 ### 6. Premier déploiement
@@ -233,7 +380,7 @@ Sur l'adresse de production (*Settings › Domains* du projet Vercel), avec le p
 1. **Adresse en HTTPS** : `https://<nom>.vercel.app` s'ouvre sur le formulaire de dépôt, avec le cadenas du navigateur ; `http://<nom>.vercel.app` renvoie vers `https://`.
 2. **Données séparées** : sur dev, la liste des demandes montre la demande « Essai automatique SM-1 … » laissée par le test (étape 1). En production, connectez-vous : elle n'apparaît pas dans la liste, et la recherche « Essai automatique » ne trouve rien. Faites ce point avant le dépôt « Vérification mise en ligne » ci-dessous.
 3. **Parcours principal** : `npm run test:e2e` est vert sur dev (étape 1). On ne le lance jamais contre la production.
-4. **Version** : en production, le menu de l'espace interne affiche « Version v0.1.0 » (c'est la `version` de `package.json`).
+4. **Version** : en production, le menu de l'espace interne affiche « Version vX.Y.Z », où `X.Y.Z` est la `version` de `package.json` (« Version v0.1.0 » lors de la première mise en ligne).
 
 Faites aussi les vérifications finales de l'installation (partie Installation, [étape 8 « Vérifications finales »](#8-vérifications-finales)) sur l'adresse de production. La dernière demande un vrai dépôt en production :
 
@@ -248,18 +395,13 @@ Ce n'est pas la demande « Essai automatique SM-1 … » du point 2 « Données 
 Seulement quand les tests sont verts sur dev (étape 1) et que les vérifications de l'étape 7 sont bonnes, posez le tag sur le commit de `main` publié :
 
 ```bash
-git tag -a v0.1.0 -m "v0.1.0 : parcours principal en ligne"
-git push origin v0.1.0
+git tag -a vX.Y.Z -m "vX.Y.Z : <ce que la version change, en quelques mots>"
+git push origin vX.Y.Z
 ```
 
-Le tag, la `version` de `package.json` et la version du menu sont toujours identiques (`v0.1.0`, `0.1.0`, « Version v0.1.0 »). Pour une version suivante, dans cet ordre :
+`X.Y.Z` est la `version` de `package.json`. Le tag, cette `version` et la version du menu sont toujours identiques (`vX.Y.Z`, `X.Y.Z`, « Version vX.Y.Z »). La première mise en ligne a été taguée `v0.1.0` (« parcours principal en ligne »).
 
-1. changez la `version` de `package.json` (par exemple `0.2.0`) ;
-2. vérifiez tout sur dev (étape 1) ;
-3. appliquez sur prod les migrations nouvelles, **avant** l'envoi (Installation, [étape 7, point 2](#7-production)) ;
-4. envoyez `main` ;
-5. vérifiez en production (étape 7) ;
-6. posez le tag (`v0.2.0`).
+Pour chaque version suivante, suivez [Publier une nouvelle version](#publier-une-nouvelle-version), en tête de ce document : numéro, vérifications sur dev, migrations sur prod **avant** l'envoi, envoi de `main`, vérifications en production, puis tag.
 
 Une migration doit rester compatible avec la version en ligne : si elle ne l'est pas, ajoutez maintenant ce qui est nouveau, et ne retirez l'ancien que dans une version suivante ([règle des migrations](maintenance.md#7-la-version-annulée-a-modifié-la-base)).
 
